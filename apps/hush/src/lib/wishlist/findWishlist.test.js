@@ -108,7 +108,11 @@ describe('findWishlist', () => {
 	it('keeps a remembered id djibb has not seen yet while its creation is still queued here', async () => {
 		const w = world({}, [], ['l/queued']);
 		rememberWishlist(w.storage, 'a/me', 'l/queued');
-		expect(await findWishlist(w)).toEqual({ id: 'l/queued', adopt: false });
+		expect(await findWishlist(w)).toEqual({
+			id: 'l/queued',
+			adopt: false,
+			unsent: true
+		});
 		expect(w.hasLocalWork).toHaveBeenCalledWith('l/queued');
 		expect(w.catalog).not.toHaveBeenCalled();
 	});
@@ -117,7 +121,18 @@ describe('findWishlist', () => {
 		const w = world({});
 		rememberWishlist(w.storage, 'a/me', 'l/b');
 		w.readDescription.mockRejectedValue(new TypeError('Failed to fetch'));
-		expect(await findWishlist(w)).toEqual({ id: 'l/b', adopt: false });
+		expect(await findWishlist(w)).toEqual({ id: 'l/b', adopt: false, unchecked: true });
+	});
+
+	it('never calls it unsent when djibb could not be asked, queued work or not (GH #203)', async () => {
+		const w = world({}, [], ['l/queued']);
+		rememberWishlist(w.storage, 'a/me', 'l/queued');
+		w.readDescription.mockRejectedValue(new TypeError('Failed to fetch'));
+		expect(await findWishlist(w)).toEqual({
+			id: 'l/queued',
+			adopt: false,
+			unchecked: true
+		});
 	});
 
 	describe('Lists filed under a djibb.com Workspace (GH #204)', () => {

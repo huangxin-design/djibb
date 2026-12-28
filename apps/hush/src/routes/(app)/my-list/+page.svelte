@@ -55,6 +55,16 @@
 	/** Filed in a djibb.com Workspace: it can't be shared to an Exchange (GH #204). */
 	let filed = $state(false);
 
+	/** Make `opened`'s List the Wishlist: unfiled and marked. @param {EntityHandle} opened */
+	function create(opened) {
+		return opened.mutate.initList({
+			listId: opened.entityId,
+			workspaceId: null,
+			name: WISHLIST_NAME,
+			description: withHushMarker(WISHLIST_NOTE, WISHLIST_KIND)
+		});
+	}
+
 	async function load() {
 		failed = false;
 		handle?.release();
@@ -66,20 +76,29 @@
 			if (found) {
 				adopting = found.adopt;
 				filed = Boolean(found.filed);
-				handle = subscriptions.open(found.id);
+				const opened = subscriptions.open(found.id);
+				handle = opened;
+				// A reload can cut the first visit off after it remembered the id
+				// but before its `initList` was saved or sent, so nothing would
+				// ever arrive here (GH #203). Send it again for the same id:
+				// djibb ignores it if the first one landed after all.
+				if (found.unsent && (await opened.isEmpty()) && !destroyed) {
+					await create(opened);
+				}
+				// Nothing here, and djibb couldn't be asked: offer another try.
+				// If the List arrives by itself meanwhile, it shows instead.
+				if (found.unchecked && (await opened.isEmpty()) && !destroyed) {
+					failed = true;
+				}
 				return;
 			}
 			const listId = newId('list');
 			rememberWishlist(localStore, accountId, listId);
 			const opened = subscriptions.open(listId);
 			handle = opened;
-			await opened.mutate.initList({
-				listId,
-				workspaceId: null,
-				name: WISHLIST_NAME,
-				description: withHushMarker(WISHLIST_NOTE, WISHLIST_KIND)
-			});
+			await create(opened);
 		} catch (err) {
+			if (destroyed) return;
 			console.error('Could not open My List', err);
 			failed = true;
 		}
@@ -105,12 +124,7 @@
 		try {
 			const listId = newId('list');
 			const opened = subscriptions.open(listId);
-			await opened.mutate.initList({
-				listId,
-				workspaceId: null,
-				name: WISHLIST_NAME,
-				description: withHushMarker(WISHLIST_NOTE, WISHLIST_KIND)
-			});
+			await create(opened);
 			for (const item of copiedItems(copies, {
 				listId,
 				makeId: () => newId('item'),
@@ -278,7 +292,7 @@
 	/>
 {/snippet}
 
-{#if failed}
+{#if failed && !loaded}
 	<EmptyState title="Can’t open your list">
 		Check your connection, then
 		<button type="button" class="font-bold text-ink underline" onclick={load}
